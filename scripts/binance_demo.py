@@ -47,11 +47,22 @@ class BinanceDemoError(RuntimeError):
     pass
 
 
+def _require_https(base: str) -> str:
+    """拒绝非 https 的 base_url —— 防止 api_key 与 HMAC 签名明文出网。
+
+    `base_url` 来自凭证 JSON，是可被误配或改写的输入；而 `urlopen` 对 http 地址
+    不会报错，只会安静地把 `X-MBX-APIKEY` 头和签名发成明文。这里 fail-fast。
+    """
+    if not base.startswith("https://"):
+        raise BinanceDemoError(f"base_url 必须以 https:// 开头（当前：{base}）")
+    return base
+
+
 class BinanceDemoClient:
     def __init__(self, creds_path: str | Path = DEFAULT_CREDS, base_url: str | None = None,
                  timeout: float = 10.0) -> None:
         cfg = json.loads(Path(creds_path).read_text())
-        self.base = (base_url or cfg["base_url"]).rstrip("/")
+        self.base = _require_https((base_url or cfg["base_url"]).rstrip("/"))
         self.key: str = cfg["api_key"]
         self.secret: str = cfg["api_secret"]
         self.timeout = timeout

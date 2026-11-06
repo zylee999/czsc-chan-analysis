@@ -1,0 +1,49 @@
+{
+  "project_type": "客户端",
+  "project_type_code": "client",
+  "product_category": "客户端",
+  "product_subtype": "本地 CLI 量化交易运行器（Python 脚本集 + launchd 常驻进程）",
+  "product_shape": "客户端",
+  "product_shape_decision": "客户端：无任何 HTTP 服务端框架与监听端口，全部入口为本地 argparse CLI（14 处 ArgumentParser）与 macOS launchd 常驻进程；对外仅有出站 HTTPS 调用（币安 Demo 交易所）与本地 CSV/JSON 读写。不存在 web/数据库/AI agent 形态。",
+  "product_shape_evidence_chain": {
+    "evidence": [
+      {
+        "path": "scripts/live_loop.py",
+        "lines": "821-879",
+        "snippet": "def main() -> None:\n    ap = argparse.ArgumentParser(description=\"缠论策略常驻轮询运行器（受风控管辖）\")",
+        "reason": "主运行器入口是本地 argparse CLI，不是 HTTP 路由；参数含 --confirm-orders 才真发单，说明是运维者在本机执行。"
+      },
+      {
+        "path": "scripts/check_live_status.py",
+        "lines": "30-32",
+        "snippet": "PLIST = Path.home() / \"Library\" / \"LaunchAgents\" / \"com.czsc.paper-loop.plist\"\nSTATE_DIR = SCRIPT_DIR.parent / \"state\" / \"btc_paper\"\nLOG_OUT = Path(\"/tmp/czsc_paper.out\")",
+        "reason": "进程由 macOS launchd 用户级 LaunchAgent 拉起，日志落 /tmp，状态落本地目录 —— 典型桌面客户端/常驻脚本形态，无服务端。"
+      },
+      {
+        "path": "scripts/binance_futures_demo.py",
+        "lines": "31-32",
+        "snippet": "DEFAULT_CREDS = Path.home() / \".workbuddy-ai\" / \"secrets\" / \"binance-demo.json\"\nFUTURES_BASE = \"https://demo-fapi.binance.com\"   # U 本位合约 Demo Mode",
+        "reason": "唯一网络交互是出站 HTTPS 到交易所；凭证从用户 home 目录读取而非服务端配置 —— 客户端直连模型。"
+      },
+      {
+        "path": "scripts/fix_launchd.sh",
+        "lines": "32-35",
+        "snippet": "LABEL=com.czsc.paper-loop\nPL=\"$HOME/Library/LaunchAgents/$LABEL.plist\"\nDOM=\"gui/$(id -u)\"\nPROBE=$(mktemp -d /tmp/czsc-launchd-probe.XXXXXX)",
+        "reason": "配套 shell 脚本只操作本机 launchd gui 域与 /tmp 临时目录，进一步印证为单机客户端部署形态。"
+      },
+      {
+        "path": "SKILL.md",
+        "lines": "1-8",
+        "snippet": "name: czsc-chan-analysis\ndescription: 用 czsc（缠中说禅技术分析库）做缠论结构识别、多级别联立、信号回测与可视化的完整工作流。",
+        "reason": "技能声明为本地分析工作流（czsc 库 + CLI），无服务端组件描述。"
+      }
+    ],
+    "counter_evidence": [
+      {
+        "path": "scripts/",
+        "snippet": "grep -rn \"flask|fastapi|django|uvicorn|aiohttp|tornado|streamlit|gradio\" scripts/ tests/ SKILL.md → 无命中",
+        "reason": "未发现任何 Web 服务端框架或监听端口的证据，可排除 web 形态。"
+      }
+    ]
+  }
+}

@@ -168,6 +168,12 @@ class LiveLoop:
         self.symbol = args.symbol
         self.state_dir = Path(args.state)
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        # 状态文件含持仓、累计盈亏与风控阈值（含 `halted`）。默认 0755 时同机
+        # 其他用户可改写 `loop_state.json` 解除熔断，故收紧到仅本人可读写。
+        try:
+            self.state_dir.chmod(0o700)
+        except OSError as e:
+            log(f"⚠️  状态目录权限收紧失败（{self.state_dir}）：{e}")
 
         self.client = (BinanceFuturesDemoClient(args.creds) if args.market == "futures"
                        else BinanceDemoClient(args.creds))

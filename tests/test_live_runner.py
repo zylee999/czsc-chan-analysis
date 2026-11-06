@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +24,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from binance_futures_demo import BinanceFuturesError  # noqa: E402
+from binance_demo import BinanceDemoClient, BinanceDemoError  # noqa: E402
+from binance_futures_demo import BinanceFuturesDemoClient, BinanceFuturesError  # noqa: E402
 from live_runner import BinanceFuturesDemoBroker, _num  # noqa: E402
 
 DT = datetime(2026, 10, 5, 11, 17)
@@ -469,3 +471,37 @@ def test_algo_order_rejects_unsafe_combinations():
         c.algo_order("BTCUSDT", "SELL", 80_000.0, quantity=0.01)
     with pytest.raises(ValueError, match="不是条件单类型"):
         c.algo_order("BTCUSDT", "SELL", 80_000.0, order_type="MARKET")
+
+
+# --------------------------------------------------------------------------- #
+# 传输层加固：base_url 必须是 https
+# --------------------------------------------------------------------------- #
+def _creds_file(tmp_path: Path) -> Path:
+    p = tmp_path / "creds.json"
+    p.write_text(json.dumps({"api_key": "test-key", "api_secret": "test-secret"}))
+    return p
+
+
+def test_futures_client_rejects_plain_http_base(tmp_path: Path):
+    """★ 安全回归：非 https 的 base_url 必须 fail-fast。
+
+    `urlopen` 对 http 地址不报错，会安静地把 `X-MBX-APIKEY` 头与 HMAC 签名
+    发成明文（2026-11-06 安全扫描 DF20261106234827-000）。
+    构造期只读凭证文件、不连网。
+    """
+    with pytest.raises(BinanceFuturesError, match="https"):
+        BinanceFuturesDemoClient(_creds_file(tmp_path),
+                                 base_url="http://demo-fapi.binance.com")
+
+
+def test_spot_client_rejects_plain_http_base(tmp_path: Path):
+    with pytest.raises(BinanceDemoError, match="https"):
+        BinanceDemoClient(_creds_file(tmp_path), base_url="http://demo-api.binance.com")
+
+
+def test_clients_accept_https_base(tmp_path: Path):
+    """反向确认：正常 https 地址不能被误拦。"""
+    f = BinanceFuturesDemoClient(_creds_file(tmp_path), base_url="https://demo-fapi.binance.com/")
+    assert f.base == "https://demo-fapi.binance.com"
+    s = BinanceDemoClient(_creds_file(tmp_path), base_url="https://demo-api.binance.com")
+    assert s.base == "https://demo-api.binance.com"

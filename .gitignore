@@ -14,3 +14,6 @@ live_state/
 
 # macOS
 .DS_Store
+
+# 安全扫描产物：索引库、报告、中间结果，属工具输出而非源码
+.codebuddy/

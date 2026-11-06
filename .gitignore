@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 运行时状态：交易流水、持仓快照、风控状态
+# 含账户余额与持仓，不入库；恢复运行现场请从本机 state/ 目录拷贝
+state/
+live_state/
+
+# 本地临时备份
+*.bak-*
+*.orig
+
+# macOS
+.DS_Store

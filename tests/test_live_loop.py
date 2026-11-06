@@ -974,3 +974,54 @@ def test_resume_restores_broker_realized(tmp_path: Path, monkeypatch):
 
     assert lp.broker.realized == pytest.approx(77.0)
     assert lp.broker.fees_paid == pytest.approx(5.0)
+
+
+# --------------------------------------------------------------------------- #
+# 状态目录权限加固（2026-11-07 安全扫描 DF20261107000019-000 的回归保护）
+# --------------------------------------------------------------------------- #
+def test_harden_state_dir_tightens_permissions(tmp_path: Path):
+    """状态目录必须被收紧到 0700，否则同机其他用户可改写 loop_state.json 解除熔断。"""
+    d = tmp_path / "state"
+    d.mkdir()
+    d.chmod(0o755)
+
+    live_loop._harden_state_dir(d, strict=True, log=lambda *a: None)
+
+    assert d.stat().st_mode & 0o777 == 0o700
+
+
+def test_harden_state_dir_strict_refuses_when_chmod_fails(tmp_path: Path, monkeypatch):
+    """★ 回归：chmod 静默失败时，实盘模式必须拒绝启动。
+
+    只打一行日志就继续，目录会停在 0755，运维会误判「已加固」——
+    这个假象比不加固更危险，因为没人会再去查。
+    """
+    d = tmp_path / "state"
+    d.mkdir()
+    d.chmod(0o755)
+
+    def _fail(self, mode):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "chmod", _fail)
+
+    with pytest.raises(RuntimeError, match="实盘模式拒绝启动"):
+        live_loop._harden_state_dir(d, strict=True, log=lambda *a: None)
+
+
+def test_harden_state_dir_dry_mode_only_warns(tmp_path: Path, monkeypatch):
+    """dry 模式不因权限收紧失败而停摆，但必须留下可检索的告警。"""
+    d = tmp_path / "state"
+    d.mkdir()
+    d.chmod(0o755)
+
+    def _fail(self, mode):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "chmod", _fail)
+    msgs: list[str] = []
+
+    live_loop._harden_state_dir(d, strict=False, log=msgs.append)
+
+    assert any("0o755" in m for m in msgs)
+    assert any("loop_state.json" in m for m in msgs)

@@ -156,6 +156,32 @@ class LoopState:
         path.write_text(json.dumps(self.__dict__, ensure_ascii=False, indent=2))
 
 
+def _harden_state_dir(path: Path, strict: bool, log=print) -> None:
+    """把状态目录收紧到 0700，并**回读校验**实际生效。
+
+    状态文件含持仓、累计盈亏与风控阈值（`halted`）。目录是 0755 时，同机其他用户
+    可直接改写 `loop_state.json` 解除熔断 —— 单向熔断一旦能被外部解除，风控就形同虚设。
+
+    `chmod` 在 FAT/exFAT、部分 NFS/SMB、只读挂载、目录属主非本人时会**失败**，
+    且失败不影响进程启动。只打一行日志就继续，会让「已加固」变成假象 ——
+    所以必须用 `st_mode` 回读确认，而不是相信 `chmod` 没抛异常。
+
+    `strict=True`（实盘发单模式）下权限不达标直接拒绝启动：宁可停摆，也不要
+    带着可被外部解除的熔断去下单。
+    """
+    try:
+        path.chmod(0o700)
+    except OSError as e:
+        log(f"⚠️  状态目录 chmod 失败（{path}）：{e}")
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        msg = (f"状态目录权限为 {oct(mode)}（应为 0o700）：{path}"
+               f" —— 同机其他用户可改写 loop_state.json 解除熔断")
+        if strict:
+            raise RuntimeError(msg + "；实盘模式拒绝启动")
+        log(f"⚠️  {msg}；dry 模式继续")
+
+
 class LiveLoop:
     def __init__(self, args, log=print) -> None:
         self.args = args
@@ -168,12 +194,7 @@ class LiveLoop:
         self.symbol = args.symbol
         self.state_dir = Path(args.state)
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        # 状态文件含持仓、累计盈亏与风控阈值（含 `halted`）。默认 0755 时同机
-        # 其他用户可改写 `loop_state.json` 解除熔断，故收紧到仅本人可读写。
-        try:
-            self.state_dir.chmod(0o700)
-        except OSError as e:
-            log(f"⚠️  状态目录权限收紧失败（{self.state_dir}）：{e}")
+        _harden_state_dir(self.state_dir, strict=bool(args.confirm_orders), log=log)
 
         self.client = (BinanceFuturesDemoClient(args.creds) if args.market == "futures"
                        else BinanceDemoClient(args.creds))

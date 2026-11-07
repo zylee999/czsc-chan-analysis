@@ -187,13 +187,15 @@ tail -f /tmp/czsc_paper.out
 
 每 20 分钟一条心跳，含当前权益、持仓、保护单状态。
 
+日志含权益与持仓，**必须保持 0600**：plist 里设了 `Umask 077`，但只在下次加载时生效，已有文件需手工 `chmod 600`。否则默认 0644 会让同机其他用户读到全部盈亏，等于旁路了 `state/` 目录的 0700 加固。
+
 ---
 
 ## 测试
 
 ```bash
 env -u PYTHONPATH /usr/local/bin/python3 -m pytest tests/ -q
-# 278 passed
+# 281 passed
 ```
 
 | 文件 | 覆盖 |

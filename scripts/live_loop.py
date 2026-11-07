@@ -46,7 +46,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
+from stat import S_IMODE, S_ISDIR
 import sys
 import threading
 import time
@@ -166,20 +168,39 @@ def _harden_state_dir(path: Path, strict: bool, log=print) -> None:
     且失败不影响进程启动。只打一行日志就继续，会让「已加固」变成假象 ——
     所以必须用 `st_mode` 回读确认，而不是相信 `chmod` 没抛异常。
 
-    `strict=True`（实盘发单模式）下权限不达标直接拒绝启动：宁可停摆，也不要
+    **只校验 mode 位不够**：`--state` 指向他人预建的 0700 目录时，chmod 因 EPERM 失败、
+    stat 却读到 0700，校验通过而目录实际由他人掌控。故同时校验目录类型与属主。
+
+    `strict=True`（实盘发单模式）下任何一项不达标都拒绝启动：宁可停摆，也不要
     带着可被外部解除的熔断去下单。
     """
+    problems: list[str] = []
+    st = None
     try:
         path.chmod(0o700)
     except OSError as e:
-        log(f"⚠️  状态目录 chmod 失败（{path}）：{e}")
-    mode = path.stat().st_mode & 0o777
-    if mode & 0o077:
-        msg = (f"状态目录权限为 {oct(mode)}（应为 0o700）：{path}"
+        problems.append(f"chmod 失败（{e}）")
+    try:
+        st = path.stat()
+    except OSError as e:
+        problems.append(f"stat 失败（{e}）")
+
+    if st is not None:
+        if not S_ISDIR(st.st_mode):
+            problems.append("不是目录")
+        if st.st_uid != os.getuid():
+            problems.append(f"属主 uid={st.st_uid}，当前进程 uid={os.getuid()}")
+        mode = S_IMODE(st.st_mode)
+        if mode & 0o077:
+            problems.append(f"权限 {oct(mode)}（应为 0o700）")
+
+    if problems:
+        msg = (f"状态目录不可信（{path}）：{'；'.join(problems)}"
                f" —— 同机其他用户可改写 loop_state.json 解除熔断")
         if strict:
             raise RuntimeError(msg + "；实盘模式拒绝启动")
         log(f"⚠️  {msg}；dry 模式继续")
+
 
 
 class LiveLoop:

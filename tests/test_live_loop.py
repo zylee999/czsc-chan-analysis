@@ -1025,3 +1025,42 @@ def test_harden_state_dir_dry_mode_only_warns(tmp_path: Path, monkeypatch):
 
     assert any("0o755" in m for m in msgs)
     assert any("loop_state.json" in m for m in msgs)
+
+
+def test_harden_state_dir_rejects_foreign_owner(tmp_path: Path, monkeypatch):
+    """★ 回归：目录属主不是本人时必须拒绝。
+
+    只校验 mode 位不够 —— `--state` 指向他人预建的 0700 目录时，chmod 因 EPERM
+    失败、stat 却读到 0700，校验会「通过」，而 loop_state.json 由他人掌控。
+    （安全扫描 DF20261107123416-000）
+    """
+    d = tmp_path / "state"
+    d.mkdir()
+    d.chmod(0o700)
+    monkeypatch.setattr(live_loop.os, "getuid", lambda: 99999)
+
+    with pytest.raises(RuntimeError, match="属主"):
+        live_loop._harden_state_dir(d, strict=True, log=lambda *a: None)
+
+
+def test_harden_state_dir_rejects_non_directory(tmp_path: Path):
+    """`--state` 指向普通文件时，mode 再严也不是目录。"""
+    f = tmp_path / "not_a_dir"
+    f.write_text("x")
+
+    with pytest.raises(RuntimeError, match="不是目录"):
+        live_loop._harden_state_dir(f, strict=True, log=lambda *a: None)
+
+
+def test_harden_state_dir_stat_failure_is_fail_closed(tmp_path: Path, monkeypatch):
+    """stat 抛 OSError 时不能变成未捕获异常（traceback），必须走同一条拒绝路径。"""
+    d = tmp_path / "state"
+    d.mkdir()
+
+    def _fail(self, *a, **kw):
+        raise OSError(2, "No such file or directory")
+
+    monkeypatch.setattr(Path, "stat", _fail)
+
+    with pytest.raises(RuntimeError, match="stat 失败"):
+        live_loop._harden_state_dir(d, strict=True, log=lambda *a: None)

@@ -1560,7 +1560,7 @@ tail -f /tmp/czsc_paper.out
 | `ThrottleInterval` | `600` | 把熔断后的重试压到 10 分钟一次；也防崩溃时的快速重启循环 |
 | `PYTHONUNBUFFERED` | `1` | 否则无 TTY 时 stdout 全缓冲，`/tmp/czsc_paper.out` 长时间看不到日志 |
 
-**state 目录不要放会话工作区**：`/Users/lizhiyuan/WorkBuddy AI/<时间戳>/` 下已有数十个会话目录，
+**state 目录不要放会话工作区**：`~/WorkBuddy AI/<时间戳>/` 下已有数十个会话目录，
 清理即丢 state ⇒ **熔断状态丢失 = 风控被绕过**。plist 用
 `~/.workbuddy-ai/skills/czsc-chan-analysis/state/btc_paper`（持久、路径无空格）。
 
